@@ -13,6 +13,11 @@ use std::time::Instant;
 use fountain_engine::traits::{CodeScheme, DataOperator};
 use fountain_engine::types::{CodeParams, DecodeStatus, Operation};
 use fountain_engine::{Decoder, Encoder};
+use rand::thread_rng;
+
+use crate::decode_reception::{
+    DecodeReception, ordered_coded_pool, ordered_coded_pool_from_params, reception_id_lists,
+};
 
 /// Builds a fresh in-memory operator for the given symbol length.
 pub type OperatorFactory = fn(usize) -> Box<dyn DataOperator>;
@@ -22,19 +27,108 @@ pub type OperatorFactory = fn(usize) -> Box<dyn DataOperator>;
 pub struct RealSymbolBenchConfig {
     pub source_k: usize,
     pub symbol_size: usize,
-    pub coded_ids: Vec<usize>,
+    /// Packet IDs encoded (superset of what the decoder may receive).
+    pub encode_ids: Vec<usize>,
+    /// Packet IDs delivered to the decoder (order and subset = reception case).
+    pub decode_ids: Vec<usize>,
     pub field_pp: u16,
+    pub decode_case: DecodeReception,
 }
 
 impl RealSymbolBenchConfig {
+    /// Ordered full pool for both encode and decode (legacy real-symbol default:
+    /// no shuffle, no erasures — equivalent to loss-in-order at 0% erasure).
     #[must_use]
-    pub fn new<C: CodeScheme>(scheme: &C, source_k: usize, symbol_size: usize, num_coded: usize) -> Self {
+    pub fn new<C: CodeScheme>(
+        scheme: &C,
+        source_k: usize,
+        symbol_size: usize,
+        num_coded: usize,
+    ) -> Self {
+        let ids = ordered_coded_pool(scheme, source_k, num_coded);
         Self {
             source_k,
             symbol_size,
-            coded_ids: systematic_coded_ids(scheme, source_k, num_coded),
+            encode_ids: ids.clone(),
+            decode_ids: ids,
             field_pp: fountain_engine::types::GF2_FIELD_POLY,
+            decode_case: DecodeReception::LossInOrder,
         }
+    }
+
+    /// Build encode/decode lists for a [`DecodeReception`] case.
+    #[must_use]
+    pub fn for_reception<C: CodeScheme>(
+        scheme: &C,
+        source_k: usize,
+        symbol_size: usize,
+        num_coded: usize,
+        case: DecodeReception,
+        erasure_fraction: f64,
+    ) -> Self {
+        let mut rng = thread_rng();
+        let (encode_ids, decode_ids) = reception_id_lists(
+            scheme,
+            source_k,
+            num_coded,
+            case,
+            erasure_fraction,
+            &mut rng,
+        );
+        Self {
+            source_k,
+            symbol_size,
+            encode_ids,
+            decode_ids,
+            field_pp: fountain_engine::types::GF2_FIELD_POLY,
+            decode_case: case,
+        }
+    }
+
+    /// Like [`new`](Self::new), but sets `field_pp` from the scheme HDPC
+    /// ([`HDPC::gf_poly`](fountain_engine::traits::HDPC::gf_poly)).
+    ///
+    /// Required for deferred replay of GF(256) HDPC schemes (e.g. RaptorQ): the
+    /// operator must be configured before replaying `MultiplyAlpha` / scalar ops.
+    #[must_use]
+    pub fn from_scheme<C: CodeScheme>(
+        scheme: &C,
+        source_k: usize,
+        symbol_size: usize,
+        num_coded: usize,
+    ) -> Self {
+        let (hdpc, _) = scheme.create_precode();
+        let field_pp = hdpc
+            .as_ref()
+            .map(|h| h.gf_poly())
+            .unwrap_or(fountain_engine::types::GF2_FIELD_POLY);
+        Self::new(scheme, source_k, symbol_size, num_coded).with_field_pp(field_pp)
+    }
+
+    /// [`for_reception`] plus HDPC `field_pp` from the scheme.
+    #[must_use]
+    pub fn from_scheme_reception<C: CodeScheme>(
+        scheme: &C,
+        source_k: usize,
+        symbol_size: usize,
+        num_coded: usize,
+        case: DecodeReception,
+        erasure_fraction: f64,
+    ) -> Self {
+        let (hdpc, _) = scheme.create_precode();
+        let field_pp = hdpc
+            .as_ref()
+            .map(|h| h.gf_poly())
+            .unwrap_or(fountain_engine::types::GF2_FIELD_POLY);
+        Self::for_reception(
+            scheme,
+            source_k,
+            symbol_size,
+            num_coded,
+            case,
+            erasure_fraction,
+        )
+        .with_field_pp(field_pp)
     }
 
     #[must_use]
@@ -42,11 +136,22 @@ impl RealSymbolBenchConfig {
         self.field_pp = field_pp;
         self
     }
+
+    /// Encode ID list (alias used by older call sites).
+    #[must_use]
+    pub fn coded_ids(&self) -> &[usize] {
+        &self.encode_ids
+    }
 }
 
 /// Scheme-specific hooks for codecs that wrap [`Encoder`] / [`Decoder`] (e.g. RFC 6330 padding).
 pub trait RealSymbolSession<C: CodeScheme + Clone> {
-    fn prepare_encode_operator(&self, scheme: &C, operator: &mut dyn DataOperator, messages: &[Vec<u8>]);
+    fn prepare_encode_operator(
+        &self,
+        scheme: &C,
+        operator: &mut dyn DataOperator,
+        messages: &[Vec<u8>],
+    );
 
     fn new_delayed_encoder(&self, scheme: C) -> Encoder;
 
@@ -101,8 +206,7 @@ pub fn systematic_coded_ids<C: CodeScheme>(
     source_k: usize,
     num_coded: usize,
 ) -> Vec<usize> {
-    let params = scheme.get_params();
-    systematic_coded_ids_from_params(&params, source_k, num_coded)
+    ordered_coded_pool(scheme, source_k, num_coded)
 }
 
 #[must_use]
@@ -111,11 +215,7 @@ pub fn systematic_coded_ids_from_params(
     source_k: usize,
     num_coded: usize,
 ) -> Vec<usize> {
-    let mut ids: Vec<usize> = (0..source_k).collect();
-    ids.extend(
-        params.num_total()..params.num_total() + num_coded.saturating_sub(source_k),
-    );
-    ids
+    ordered_coded_pool_from_params(params, source_k, num_coded, true)
 }
 
 /// Wall-clock timings for on-the-fly operator execution.
@@ -211,9 +311,8 @@ where
     let precoding_ms = t_pre.elapsed().as_secs_f64() * 1000.0;
 
     let t_lt = Instant::now();
-    let mut payloads: HashMap<usize, Vec<u8>> =
-        HashMap::with_capacity(config.coded_ids.len());
-    for &coded_id in &config.coded_ids {
+    let mut payloads: HashMap<usize, Vec<u8>> = HashMap::with_capacity(config.encode_ids.len());
+    for &coded_id in &config.encode_ids {
         if encoder.encode_coded_vector(coded_id).is_some() {
             payloads.insert(coded_id, session.coded_payload(&encoder, coded_id));
         }
@@ -227,7 +326,7 @@ where
     let t_dec = Instant::now();
     let mut decoded = false;
     let mut decode_packets = 0usize;
-    for &coded_id in &config.coded_ids {
+    for &coded_id in &config.decode_ids {
         if let Some(payload) = payloads.get(&coded_id) {
             decode_packets += 1;
             if decoder.add_coded_vector(coded_id, payload) == DecodeStatus::Decoded {
@@ -277,7 +376,7 @@ where
 
     let t_engine_encoding = Instant::now();
     let mut encode_mappings = HashMap::new();
-    for &coded_id in &config.coded_ids {
+    for &coded_id in &config.encode_ids {
         if let Some(data_id) = encoder.encode_coded_vector(coded_id) {
             encode_mappings.insert(coded_id, data_id);
         }
@@ -296,20 +395,16 @@ where
     replay_operations(encode_operator.as_mut(), &encoding_ops);
     let operator_encoding_ms = t_operator_encoding.elapsed().as_secs_f64() * 1000.0;
 
-    let mut payloads: HashMap<usize, Vec<u8>> =
-        HashMap::with_capacity(encode_mappings.len());
+    let mut payloads: HashMap<usize, Vec<u8>> = HashMap::with_capacity(encode_mappings.len());
     for (&coded_id, &data_id) in &encode_mappings {
-        payloads.insert(
-            coded_id,
-            encode_operator.get_vector(data_id).to_vec(),
-        );
+        payloads.insert(coded_id, encode_operator.get_vector(data_id).to_vec());
     }
 
     let t_engine_dec = Instant::now();
     let mut decoder = session.new_delayed_decoder(scheme);
     let init_ops = decoder.manager.move_new_operations();
     let mut decoded = false;
-    for &coded_id in &config.coded_ids {
+    for &coded_id in &config.decode_ids {
         if decoder.add_coded_id(coded_id) == DecodeStatus::Decoded {
             decoded = true;
             break;
@@ -323,7 +418,7 @@ where
     let mut decode_operator = make_operator(config.symbol_size);
     decode_operator.config_finite_field(config.field_pp);
     session.prepare_encode_operator(scheme, decode_operator.as_mut(), messages);
-    for &coded_id in &config.coded_ids {
+    for &coded_id in &config.decode_ids {
         if let (Some(payload), Some(&data_id)) =
             (payloads.get(&coded_id), decode_mappings.get(&coded_id))
         {
@@ -365,8 +460,7 @@ pub fn coded_id_mappings_from_ops(
     mappings
 }
 
-/// Footnotes for [`print_real_symbol_benchmark_table`] (plan C1 in
-/// `docs/plans/deferred-benchmark-optimization.md`).
+/// Footnotes for [`print_real_symbol_benchmark_table`].
 pub fn print_real_symbol_benchmark_footnotes() {
     println!();
     println!("Notes (all times in ms):");
@@ -374,9 +468,7 @@ pub fn print_real_symbol_benchmark_footnotes() {
         "  on-the-fly enc — full encode (otf_pre + otf_lt); otf_pre = precoding ctor, \
          otf_lt = LT loop; both include inline operator execute."
     );
-    println!(
-        "  on-the-fly dec — add_coded_vector loop with inline operator execute."
-    );
+    println!("  on-the-fly dec — add_coded_vector loop with inline operator execute.");
     println!(
         "  deferred enc — full encode: eng_pre + op_pre + eng_lt + op_lt \
          (same columns as sub-fields when present)."
@@ -405,7 +497,7 @@ pub fn print_real_symbol_benchmark_table(
     println!("\n=== {title} ===");
     println!(
         "{:<11} {:<10} {:<14} {:<4} {:<9} {:<9} {:<9} {:<9} {:<9} {:<9} {:<9} {:<9}",
-        "sym_size",
+        "pkg_size",
         "mode",
         "operator",
         "runs",
@@ -439,23 +531,11 @@ pub fn print_real_symbol_benchmark_table(
 
                 for _ in 0..runs {
                     let result = if is_deferred {
-                        run_deferred(symbol_size, factory).map(|t| {
-                            (
-                                t.total_encode_ms(),
-                                t.total_decode_ms(),
-                                Some(t),
-                                None,
-                            )
-                        })
+                        run_deferred(symbol_size, factory)
+                            .map(|t| (t.total_encode_ms(), t.total_decode_ms(), Some(t), None))
                     } else {
-                        run_on_the_fly(symbol_size, factory).map(|t| {
-                            (
-                                t.total_encode_ms(),
-                                t.decode_ms,
-                                None,
-                                Some(t),
-                            )
-                        })
+                        run_on_the_fly(symbol_size, factory)
+                            .map(|t| (t.total_encode_ms(), t.decode_ms, None, Some(t)))
                     };
 
                     match result {
@@ -494,9 +574,9 @@ pub fn print_real_symbol_benchmark_table(
                         "N/A",
                         "N/A",
                         "N/A",
-                        format!("FAIL"),
+                        "FAIL".to_string(),
                     );
-                    eprintln!("  {label} {mode} sym={symbol_size}: {last_err}");
+                    eprintln!("  {label} {mode} pkg={symbol_size}: {last_err}");
                 } else {
                     let n = ok_runs as f64;
                     let subcols = if is_deferred {

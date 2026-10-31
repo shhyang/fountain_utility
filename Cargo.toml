@@ -1,6 +1,6 @@
 [package]
 name = "fountain_utility"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2024"
 authors = ["Shenghao Yang"]
 license = "MIT"
@@ -10,9 +10,22 @@ documentation = "https://shhyang.github.io/fountain_docs/"
 keywords = ["fountain-code", "data-operator", "testing"]
 categories = ["algorithms", "development-tools::testing"]
 readme = "README.md"
+include = [
+    "src/**",
+    "Cargo.toml",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "LICENSE-MIT",
+    "NOTICE",
+]
+
+[features]
+profile = ["dep:fountain_operators"]
 
 [dependencies]
 rand = "0.8.5"
-fountain_engine = "2.0.0"
+fountain_engine = "2.1.0"
+fountain_operators = { version = "2.0.0", optional = true, features = ["simd"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

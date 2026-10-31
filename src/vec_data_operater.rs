@@ -212,6 +212,11 @@ impl DataOperator for VecDataOperater {
             Operation::EnsureZeroOne { id } => {
                 self.ensure_zero(std::slice::from_ref(id));
             }
+            Operation::EnsureZeroRange { start, end } => {
+                for id in *start..*end {
+                    self.ensure_zero(std::slice::from_ref(&id));
+                }
+            }
             Operation::MultiplyAlpha { id } => {
                 self.multiply_alpha(*id);
             }
@@ -251,8 +256,26 @@ impl DataOperator for VecDataOperater {
             Operation::MoveTo { src_id, target_id } => {
                 self.move_to(*src_id, *target_id);
             }
+            Operation::MoveToN {
+                src_start,
+                dst_start,
+                count,
+            } => {
+                for i in 0..*count {
+                    self.move_to(*src_start + i, *dst_start + i);
+                }
+            }
             Operation::CopyTo { src_id, target_id } => {
                 self.copy_to(*src_id, *target_id);
+            }
+            Operation::CopyToN {
+                src_start,
+                dst_start,
+                count,
+            } => {
+                for i in 0..*count {
+                    self.copy_to(*src_start + i, *dst_start + i);
+                }
             }
             Operation::Remove { id } => {
                 self.remove(*id);
@@ -470,5 +493,34 @@ mod tests {
         op.insert_vector(&[5, 6, 7, 8], 1);
         op.mul_add(0, 1, 1);
         assert_eq!(op.get_vector(1), vec![4, 4, 4, 12]);
+    }
+
+    #[test]
+    fn executes_engine_2_1_batched_operations() {
+        let mut op = VecDataOperater::new(2);
+        op.insert_vector(&[9, 9], 1);
+        op.execute(&Operation::EnsureZeroRange { start: 2, end: 5 });
+        for id in 2..5 {
+            assert_eq!(op.get_vector(id), [0, 0]);
+        }
+
+        op.insert_vector(&[1, 2], 10);
+        op.insert_vector(&[3, 4], 11);
+        op.execute(&Operation::CopyToN {
+            src_start: 10,
+            dst_start: 20,
+            count: 2,
+        });
+        assert_eq!(op.get_vector(20), [1, 2]);
+        assert_eq!(op.get_vector(21), [3, 4]);
+
+        op.execute(&Operation::MoveToN {
+            src_start: 20,
+            dst_start: 30,
+            count: 2,
+        });
+        assert_eq!(op.get_vector(30), [1, 2]);
+        assert_eq!(op.get_vector(31), [3, 4]);
+        assert_eq!(op.get_vector(10), [1, 2]);
     }
 }

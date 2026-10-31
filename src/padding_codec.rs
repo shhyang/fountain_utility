@@ -26,8 +26,7 @@ pub trait BlockSizePolicy: CodeScheme {
 
     /// Number of implicit zero padding symbols (`block_k − source_k`).
     fn num_padding(&self) -> usize {
-        self.block_symbols()
-            .saturating_sub(self.source_symbols())
+        self.block_symbols().saturating_sub(self.source_symbols())
     }
 }
 

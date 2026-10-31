@@ -2,6 +2,28 @@
 
 All notable changes to the published `fountain_utility` crate are documented here.
 
+## [2.1.0] - 2026-10-31
+
+### Added
+
+- **`EncodingPlan`** for recording and replaying systematic-precoding
+  operations on an independent `DataOperator`.
+- **`DecodeReception`** cases and reception helpers for systematic,
+  loss-in-order, repair-loss-in-order, and shuffled decoding tests.
+- Optional **`profile`** feature with the portable scheme benchmark harness.
+- MIT `NOTICE` covering the separate AI / machine-learning training terms.
+
+### Changed
+
+- **`fountain_engine` dependency** bumped to **2.1.0**.
+- Optional **`fountain_operators` dependency** pinned to **2.0.0**.
+- Test and benchmark helpers now build encode/decode packet lists from the
+  selected decode reception case.
+- `VecDataOperater` and `PerformanceMetrics` support engine 2.1
+  `EnsureZeroRange`, `MoveToN`, and `CopyToN` operations.
+- Crate packaging explicitly includes source, documentation, licenses, and
+  `NOTICE`.
+
 ## [2.0.0] - 2026-07-17
 
 ### Changed

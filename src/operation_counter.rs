@@ -42,6 +42,13 @@ impl PerformanceMetrics {
                         metrics.max_storage = current_storage;
                     }
                 }
+                Operation::EnsureZeroRange { start, end } => {
+                    let n = end.saturating_sub(*start);
+                    current_storage += n;
+                    if current_storage > metrics.max_storage {
+                        metrics.max_storage = current_storage;
+                    }
+                }
                 Operation::MultiplyAlpha { .. } => metrics.multiply_alpha += 1,
                 Operation::MultiplyScalar { .. } => metrics.multiply_scalar += 1,
                 Operation::AddOneToVector { .. } => metrics.vector_add += 1,
@@ -53,8 +60,15 @@ impl PerformanceMetrics {
                 }
                 Operation::MulAdd { .. } => metrics.mul_add += 1,
                 Operation::MoveTo { .. } => {}
+                Operation::MoveToN { .. } => {}
                 Operation::CopyTo { .. } => {
                     current_storage += 1;
+                    if current_storage > metrics.max_storage {
+                        metrics.max_storage = current_storage;
+                    }
+                }
+                Operation::CopyToN { count, .. } => {
+                    current_storage += *count;
                     if current_storage > metrics.max_storage {
                         metrics.max_storage = current_storage;
                     }
@@ -71,5 +85,31 @@ impl PerformanceMetrics {
             }
         }
         metrics
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_batched_storage_operations() {
+        let operations = vec![
+            Operation::EnsureZeroRange { start: 2, end: 5 },
+            Operation::CopyToN {
+                src_start: 10,
+                dst_start: 20,
+                count: 2,
+            },
+            Operation::MoveToN {
+                src_start: 20,
+                dst_start: 30,
+                count: 2,
+            },
+        ];
+
+        let metrics = PerformanceMetrics::from_operations(&operations, 1);
+        assert_eq!(metrics.max_storage, 6);
+        assert_eq!(metrics.vector_add, 0);
     }
 }
