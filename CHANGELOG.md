@@ -2,6 +2,18 @@
 
 All notable changes to the published `fountain_utility` crate are documented here.
 
+## [2.2.0] - 2026-11-28
+
+### Added
+
+- `PaddedEncoder` / `PaddedDecoder` delegates for engine 2.2 id-centric APIs:
+  `encode_into`, `operator_mut`, `alloc_data_id`, `add_coded_resident`,
+  `mark_systematic_resident`, and related helpers.
+
+### Changed
+
+- Depends on `fountain_engine` **2.2.0**.
+
 ## [2.1.0] - 2026-10-31
 
 ### Added

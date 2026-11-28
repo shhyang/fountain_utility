@@ -155,13 +155,35 @@ impl<S: BlockSizePolicy + Clone> PaddedEncoder<S> {
     /// in the operator before precoding; ordinary padding is handled by the engine.
     pub fn new_with_operator(
         scheme: S,
+        operator: Box<dyn DataOperator>,
+        symbol_len: usize,
+    ) -> Self {
+        Self::new_with_operator_impl(scheme, operator, symbol_len, false)
+    }
+
+    /// Like [`Self::new_with_operator`], but skips recording operations (execute-only).
+    pub fn new_with_operator_execute_only(
+        scheme: S,
+        operator: Box<dyn DataOperator>,
+        symbol_len: usize,
+    ) -> Self {
+        Self::new_with_operator_impl(scheme, operator, symbol_len, true)
+    }
+
+    fn new_with_operator_impl(
+        scheme: S,
         mut operator: Box<dyn DataOperator>,
         symbol_len: usize,
+        execute_only: bool,
     ) -> Self {
         let source_k = scheme.source_symbols();
         let block_k = scheme.block_symbols();
         install_systematic_operator_padding(&scheme, &mut *operator, symbol_len);
-        let inner = Encoder::new_with_operator_and_num_source(&scheme, operator, source_k);
+        let inner = if execute_only {
+            Encoder::new_with_operator_execute_only_and_num_source(&scheme, operator, source_k)
+        } else {
+            Encoder::new_with_operator_and_num_source(&scheme, operator, source_k)
+        };
         Self {
             inner,
             source_k,
@@ -204,8 +226,28 @@ impl<S: BlockSizePolicy + Clone> PaddedEncoder<S> {
         self.inner.encode_coded_vector(coded_id)
     }
 
+    pub fn encode_into(&mut self, coded_id: usize, dest: &mut [u8]) -> bool {
+        self.inner.encode_into(coded_id, dest)
+    }
+
     pub fn get_data_vector(&self, data_id: usize) -> &[u8] {
         self.inner.get_data_vector(data_id)
+    }
+
+    pub fn set_operator(&mut self, operator: Box<dyn DataOperator>) {
+        self.inner.set_operator(operator);
+    }
+
+    pub fn operator_mut(&mut self) -> Option<&mut dyn DataOperator> {
+        self.inner.operator_mut()
+    }
+
+    pub fn move_operator(&mut self) -> Box<dyn DataOperator> {
+        self.inner.move_operator()
+    }
+
+    pub fn move_new_operations(&mut self) -> Vec<fountain_engine::types::Operation> {
+        self.inner.move_new_operations()
     }
 }
 
@@ -288,8 +330,44 @@ impl<S: BlockSizePolicy + Clone> PaddedDecoder<S> {
         self.inner.add_coded_id(coded_id)
     }
 
+    pub fn alloc_data_id(&mut self) -> usize {
+        self.inner.alloc_data_id()
+    }
+
+    pub fn add_coded_resident(&mut self, coded_id: usize, data_id: usize) -> DecodeStatus {
+        self.inner.add_coded_resident(coded_id, data_id)
+    }
+
+    pub fn mark_systematic_resident(&mut self, msg_id: usize) -> DecodeStatus {
+        self.inner.mark_systematic_resident(msg_id)
+    }
+
+    pub fn insert_data_vector(&mut self, data_id: usize, vector: &[u8]) {
+        self.inner.insert_data_vector(data_id, vector);
+    }
+
     pub fn get_data_vector(&self, data_id: usize) -> &[u8] {
-        self.inner.manager.get_data_vector(data_id)
+        self.inner.get_data_vector(data_id)
+    }
+
+    pub fn set_operator(&mut self, operator: Box<dyn DataOperator>) {
+        self.inner.set_operator(operator);
+    }
+
+    pub fn operator_mut(&mut self) -> Option<&mut dyn DataOperator> {
+        self.inner.operator_mut()
+    }
+
+    pub fn move_operator(&mut self) -> Box<dyn DataOperator> {
+        self.inner.move_operator()
+    }
+
+    pub fn move_new_operations(&mut self) -> Vec<fountain_engine::types::Operation> {
+        self.inner.move_new_operations()
+    }
+
+    pub fn data_id_of_coded_vector(&self, coded_id: usize) -> Option<usize> {
+        self.inner.data_id_of_coded_vector(coded_id)
     }
 }
 
