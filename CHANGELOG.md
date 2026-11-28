@@ -2,6 +2,13 @@
 
 All notable changes to the published `fountain_utility` crate are documented here.
 
+## [2.2.1] - 2026-11-28
+
+### Changed
+
+- Depends on `fountain_engine` **2.2.1** and optional `fountain_operators` **2.2.1**
+  via crates.io (no git dependency).
+
 ## [2.2.0] - 2026-11-28
 
 ### Added
