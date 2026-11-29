@@ -1,10 +1,10 @@
 [package]
 name = "fountain_utility"
-version = "2.2.1"
+version = "2.3.0"
 edition = "2024"
 authors = ["Shenghao Yang"]
 license = "MIT"
-description = "Data operators and testing utilities for fountain code libraries"
+description = "Testing and profiling utilities for fountain code libraries"
 repository = "https://github.com/shhyang/fountain_utility"
 documentation = "https://shhyang.github.io/fountain_docs/"
 keywords = ["fountain-code", "data-operator", "testing"]
@@ -21,11 +21,13 @@ include = [
 ]
 
 [features]
-profile = ["dep:fountain_operators"]
+profile = ["fountain_operators/simd"]
 
 [dependencies]
 rand = "0.8.5"
-fountain_engine = { version = "2.2.1" }
-fountain_operators = { version = "2.2.1", optional = true, features = ["simd"] }
+fountain_engine = "2.3.0"
+fountain_scheme = "2.3.0"
+fountain_operators = "2.3.0"
+# profile feature historically gated simd operators; keep optional extra feature flag for benches.
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

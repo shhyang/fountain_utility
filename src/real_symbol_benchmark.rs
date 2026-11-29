@@ -187,6 +187,37 @@ impl<C: CodeScheme + Clone> RealSymbolSession<C> for StandardRealSymbolSession {
     }
 }
 
+/// [`RealSymbolSession`] that applies [`fountain_scheme::BlockSizePolicy`] padding.
+#[derive(Debug, Clone, Copy)]
+pub struct PaddedRealSymbolSession;
+
+impl<S: fountain_scheme::BlockSizePolicy + Clone> RealSymbolSession<S> for PaddedRealSymbolSession {
+    fn prepare_encode_operator(
+        &self,
+        scheme: &S,
+        operator: &mut dyn DataOperator,
+        messages: &[Vec<u8>],
+    ) {
+        for (i, vector) in messages.iter().enumerate() {
+            operator.insert_vector(vector, i);
+        }
+        let symbol_len = messages.first().map_or(0, Vec::len);
+        fountain_scheme::install_systematic_operator_padding(scheme, operator, symbol_len);
+    }
+
+    fn new_delayed_encoder(&self, scheme: S) -> Encoder {
+        fountain_scheme::PaddedEncoder::new(scheme).inner
+    }
+
+    fn new_delayed_decoder(&self, scheme: &S) -> Decoder {
+        fountain_scheme::PaddedDecoder::new(scheme.clone()).inner
+    }
+
+    fn coded_payload(&self, encoder: &Encoder, coded_id: usize) -> Vec<u8> {
+        encoder.manager.get_coded_vector(coded_id)
+    }
+}
+
 /// Deterministic message payloads (`code_testing`-style).
 #[must_use]
 pub fn make_test_messages(source_k: usize, symbol_size: usize) -> Vec<Vec<u8>> {

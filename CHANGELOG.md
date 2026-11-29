@@ -2,6 +2,23 @@
 
 All notable changes to the published `fountain_utility` crate are documented here.
 
+## [2.3.0] - 2026-11-29
+
+### Changed
+
+- **Moved out:** `padding_codec` / `encoding_plan` → `fountain_scheme`;
+  `VecDataOperater` → `fountain_operators` (re-exported here).
+- `PaddedRealSymbolSession` lives under `real_symbol_benchmark`.
+- `IoDataOperator` is module-scoped (`io_data_operator::`); not re-exported at crate root.
+- Depends on `fountain_engine` / `fountain_scheme` / `fountain_operators` **2.3.0**.
+
+## [2.2.2] - 2026-11-28
+
+### Added
+
+- `PaddedDecoder::add_coded_combo` / `add_coded_combo_ids` delegates for engine
+  XOR-combo ingest.
+
 ## [2.2.1] - 2026-11-28
 
 ### Changed
